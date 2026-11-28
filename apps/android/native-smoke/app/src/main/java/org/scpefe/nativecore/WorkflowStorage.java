@@ -72,7 +72,7 @@ public final class WorkflowStorage {
         try (InputStream input = Files.newInputStream(file.toPath())) {
             ByteArrayOutputStream output = new ByteArrayOutputStream(); byte[] chunk = new byte[8192];
             for (int count; (count = input.read(chunk)) != -1;) {
-                if (output.size() > maximum - count) throw new IOException("private read bound exceeded");
+                if (output.size() > maximum - count) throw new StorageFailure(11);
                 output.write(chunk, 0, count);
             }
             return output.toByteArray();
@@ -108,10 +108,13 @@ public final class WorkflowStorage {
                     if (!Arrays.equals(targets.read(reference), request.expected)) return failure(7, 1);
                     if (Thread.currentThread().isInterrupted()) return failure(8, 0);
                     changed = true; targets.replace(reference, request.value);
+                    fault.run("after-target-replace");
+                    if (Thread.currentThread().isInterrupted()) return failure(8, 2);
                     result.durability = 0; return result;
                 }
                 case 4: result.alias = targets.workflowAlias(target(request.target), target(request.otherTarget)); return result;
                 case 5: {
+                    if (request.byteLimit <= 0 || request.byteLimit > MAX) return failure(11, 0);
                     byte[][] record = readRecord(request);
                     if (record == null || record[3][0] == 1) {
                         result = failure(2, 0); result.version = record == null ? new byte[0] : record[2]; return result;
@@ -130,7 +133,10 @@ public final class WorkflowStorage {
                     boolean removed = request.mutation == 2;
                     if (previous != null && Arrays.equals(previous[2], request.operationToken)) {
                         if ((previous[3][0] == 1) != removed || !Arrays.equals(previous[4], request.value)) return failure(10, 0);
-                        flush(file); result.version = previous[2]; result.durability = 2; return result;
+                        changed = true; // This operation's replacement is already visible.
+                        flush(file);
+                        if (Thread.currentThread().isInterrupted()) return failure(8, 2);
+                        result.version = previous[2]; result.durability = 2; return result;
                     }
                     if (!Arrays.equals(previous == null ? new byte[0] : previous[2], request.expectedVersion)) return failure(7, 0);
                     byte[] envelope = encode(request, removed);
@@ -147,7 +153,9 @@ public final class WorkflowStorage {
                     if (Thread.currentThread().isInterrupted()) return failure(8, 0);
                     changed = true;
                     Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                    syncDirectory(directory); result.version = request.operationToken.clone(); result.durability = 2; return result;
+                    syncDirectory(directory);
+                    if (Thread.currentThread().isInterrupted()) return failure(8, 2);
+                    result.version = request.operationToken.clone(); result.durability = 2; return result;
                 }
                 case 7: {
                     checked(request.namespace, 256, true); checked(request.cursor, 4096, false);
@@ -175,11 +183,12 @@ public final class WorkflowStorage {
                 default: return failure(6, 0);
             }
         } catch (SecurityException error) { return failure(3, changed ? 2 : 0); }
+        catch (StorageFailure error) { return failure(error.cause, changed ? 2 : 0); }
         catch (IllegalArgumentException error) { return failure(11, changed ? 2 : 0); }
         catch (FileNotFoundException | NoSuchFileException error) { return failure(2, changed ? 2 : 0); }
         catch (AccessDeniedException error) { return failure(3, changed ? 2 : 0); }
         catch (AtomicMoveNotSupportedException error) { return failure(6, changed ? 2 : 0); }
-        catch (IOException error) { return failure(9, changed ? 2 : 0); }
+        catch (IOException error) { return failure(Thread.currentThread().isInterrupted() ? 8 : 9, changed ? 2 : 0); }
         finally { synchronized (this) { busy = false; } }
     }
     private static String hex(byte[] value) {
@@ -198,7 +207,7 @@ public final class WorkflowStorage {
         File file = recordFile(request); byte[][] record;
         try { record = decode(bounded(file, MAX)); }
         catch (NoSuchFileException missing) { return null; }
-        if (!Arrays.equals(record[0], request.namespace) || !Arrays.equals(record[1], request.key)) throw new IOException("private record binding invalid");
+        if (!Arrays.equals(record[0], request.namespace) || !Arrays.equals(record[1], request.key)) throw new StorageFailure(10);
         return record;
     }
     private static byte[] encode(Request request, boolean removed) throws IOException {
@@ -213,12 +222,13 @@ public final class WorkflowStorage {
         return buffer.toByteArray();
     }
     private static byte[][] decode(byte[] encoded) throws IOException {
+        if (encoded.length < 15) throw new StorageFailure(10);
         try (DataInputStream input = new DataInputStream(new ByteArrayInputStream(encoded))) {
             byte[] magic = new byte[8]; input.readFully(magic);
-            if (!Arrays.equals(magic, "SCPEFE01".getBytes(StandardCharsets.US_ASCII))) throw new IOException("private record version invalid");
+            if (!Arrays.equals(magic, "SCPEFE01".getBytes(StandardCharsets.US_ASCII))) throw new StorageFailure(10);
             int ns = input.readUnsignedShort(), key = input.readUnsignedShort(), token = input.readUnsignedShort(), removed = input.readUnsignedByte();
             if (ns < 1 || ns > 256 || key < 1 || key > 256 || token < 1 || token > 64 || removed > 1
-                    || ns + key + token > input.available()) throw new IOException("private record bound invalid");
+                    || ns + key + token > input.available()) throw new StorageFailure(10);
             byte[][] result = {new byte[ns], new byte[key], new byte[token], {(byte)removed}, new byte[input.available() - ns - key - token]};
             input.readFully(result[0]); input.readFully(result[1]); input.readFully(result[2]); input.readFully(result[4]); return result;
         }

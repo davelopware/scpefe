@@ -166,7 +166,9 @@ export class WorkflowStorage {
           const file = this.recordFile(effect);
           if (previous && same(previous.token, token)) {
             if (previous.removed !== removed || !same(previous.value, value)) return fail(10, 0, 1);
+            changed = true; // The matching operation already replaced this record.
             await this.flush(file); // Matching bytes alone never confirm failed flush.
+            if (signal?.aborted) return fail(8, 2);
             return ok({ version: token, durability: 2 });
           }
           if (!same(previous?.token ?? Buffer.alloc(0), expected)) return fail(7);
@@ -181,8 +183,10 @@ export class WorkflowStorage {
             if (!same(await bounded(temporary, MAX), envelope)) return fail(10, 0, 1);
             await this.flush(temporary);
           }
-          await this.fault("before-private-replace"); signal?.throwIfAborted();
+          await this.fault("before-private-replace");
+          if (signal?.aborted) return fail(8);
           changed = true; await this.replace(temporary, file);
+          if (signal?.aborted) return fail(8, 2);
           return ok({ version: token, durability: 2 });
         }
         case 7: {
@@ -200,7 +204,8 @@ export class WorkflowStorage {
             const record = this.decodeRecord(await bounded(path.join(this.privateDirectory, name), MAX));
             if (!same(record.namespace, namespace)) return fail(10);
             last = name;
-            if (!record.removed) keys.push(record.key);
+            // A view would keep the whole (up to 64 MiB) envelope alive per key.
+            if (!record.removed) keys.push(Buffer.from(record.key));
             if (keys.length === maximum) break;
           }
           return ok({ keys, cursor: Buffer.from(last && names.at(-1) !== last ? last : "") });

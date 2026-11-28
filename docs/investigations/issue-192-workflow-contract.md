@@ -139,3 +139,10 @@ Windows contracts used here: [job inheritance, accounting and notifications](htt
 [hard aggregate commit/process limits and kill-on-close](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_limit_information),
 [guaranteed memory notifications](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_notification_limit_information),
 and [suspended process creation](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw).
+
+Independent-verification repairs add regressions for bounded scan retention,
+typed Android LIMIT/INTEGRITY failures and cancellation during the final private
+namespace flush. Scan results copy keys instead of retaining complete encrypted
+envelopes. A cancellation observed after replacement or its idempotent reflush
+returns CANCELLED with MAY_HAVE_CHANGED, retaining the exact visible record;
+only a later successful durable retry can report the exchange complete.

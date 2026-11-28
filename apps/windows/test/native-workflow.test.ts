@@ -111,3 +111,43 @@ test("storage cancellation before dispatch is not attempted and unsupported guar
   assert.equal((await storage.execute({ primitive: 3, target, mutation: 1, precondition: 3 })).cause, 6);
   assert.deepEqual(await fs.readFile(file), before);
 });
+
+test("private scan retains bounded copied keys across large encrypted records", async (t) => {
+  const { storage } = await setup(t);
+  const namespace = Buffer.from("scan-retention");
+  const expected = [Buffer.from("one"), Buffer.from("two"), Buffer.from("six")];
+  for (const key of expected) {
+    const saved = await storage.execute({ primitive: 6, namespace, key, mutation: 1,
+      expectedVersion: Buffer.alloc(0), operationToken: key, value: Buffer.alloc(1024 * 1024, 7), requiredDurability: 2 });
+    assert.equal(saved.cause, 0);
+  }
+  const scan = await storage.execute({ primitive: 7, namespace, cursor: Buffer.alloc(0), itemLimit: 256 });
+  assert.equal(scan.cause, 0);
+  assert.deepEqual(scan.keys.map((key: Buffer) => key.toString()).sort(), expected.map((key) => key.toString()).sort());
+  // Returned keys may share Node's small-buffer pool, but must not pin envelopes.
+  const retained = new Set<ArrayBufferLike>(scan.keys.map((key: Buffer) => key.buffer));
+  assert.ok([...retained].every((buffer) => buffer.byteLength <= Buffer.poolSize));
+});
+
+test("cancellation during private namespace flush retains the record without a durable success", async (t) => {
+  let controller = new AbortController(), namespaceFlushes = 0, cancel = true;
+  const { storage } = await setup(t, async (step) => {
+    if (step === "namespace-flush" && ++namespaceFlushes === 2 && cancel) controller.abort();
+  });
+  const write = { primitive: 6, namespace: Buffer.from("cancelled"), key: Buffer.from("record"), mutation: 1,
+    expectedVersion: Buffer.alloc(0), operationToken: Buffer.from("operation"), value: Buffer.from("encrypted bytes"), requiredDurability: 2 };
+  const cancelled = await storage.execute(write, controller.signal);
+  assert.equal(controller.signal.aborted, true);
+  assert.equal(cancelled.cause, 8); assert.equal(cancelled.certainty, 2);
+  assert.equal(cancelled.durability, undefined);
+  const observed = await storage.execute({ ...write, primitive: 5, byteLimit: 100 });
+  assert.deepEqual(observed.bytes, write.value);
+  assert.deepEqual(observed.version, write.operationToken);
+  assert.equal(observed.durability, undefined);
+  // Cancelling the idempotent flush also cannot authorize a durable completion.
+  controller = new AbortController(); namespaceFlushes = 0;
+  const repeated = await storage.execute(write, controller.signal);
+  assert.equal(repeated.cause, 8); assert.equal(repeated.certainty, 2);
+  cancel = false;
+  assert.equal((await storage.execute(write)).durability, 2);
+});

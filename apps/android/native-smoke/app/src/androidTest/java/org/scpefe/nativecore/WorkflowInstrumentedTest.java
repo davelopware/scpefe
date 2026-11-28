@@ -92,4 +92,49 @@ public final class WorkflowInstrumentedTest {
             assertEquals(2, restarted.execute(write).durability);
         } finally { remove(directory); }
     }
+
+    @Test public void malformedPrivateEnvelopesAndBoundsKeepTypedCausesOnWorker() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File directory = new File(context.getFilesDir(), "workflow-errors-" + UUID.randomUUID());
+        WorkflowStorage storage = new WorkflowStorage(directory, new AndroidDocumentTargets(context), step -> {});
+        try (WorkflowDriver driver = new WorkflowDriver(storage)) {
+            assertEquals(0, driver.execute(record(6, "first")).get(10, TimeUnit.SECONDS).cause);
+            File[] records = directory.listFiles((folder, name) -> name.endsWith(".rec"));
+            assertNotNull(records); assertEquals(1, records.length);
+            byte[] original = java.nio.file.Files.readAllBytes(records[0].toPath());
+            WorkflowStorage.Request bounded = record(5, "unused"); bounded.byteLimit = 2;
+            assertEquals(11, driver.execute(bounded).get(10, TimeUnit.SECONDS).cause);
+            byte[] wrongMagic = original.clone(); wrongMagic[0] = 0;
+            byte[] badLength = original.clone(); badLength[8] = 127;
+            byte[] wrongBinding = original.clone(); wrongBinding[15] ^= 1;
+            for (byte[] invalid : new byte[][] {new byte[] {1, 2}, wrongMagic, badLength, wrongBinding}) {
+                java.nio.file.Files.write(records[0].toPath(), invalid);
+                NativeWorkflow.Completion failure = driver.execute(record(5, "unused")).get(10, TimeUnit.SECONDS);
+                assertEquals(10, failure.cause); assertEquals(0, failure.certainty); assertNull(failure.bytes);
+            }
+        } finally { remove(directory); }
+    }
+
+    @Test public void interruptAfterPrivateMovePreservesUncertainCompletionUntilDurableRetry() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File directory = new File(context.getFilesDir(), "workflow-cancel-" + UUID.randomUUID());
+        AtomicInteger flushes = new AtomicInteger(); boolean[] cancel = {false};
+        WorkflowStorage storage = new WorkflowStorage(directory, new AndroidDocumentTargets(context), step -> {
+            if (step.equals("namespace-flush") && flushes.incrementAndGet() == 2 && cancel[0]) Thread.currentThread().interrupt();
+        });
+        flushes.set(0); cancel[0] = true;
+        try {
+            WorkflowStorage.Request write = record(6, "first");
+            NativeWorkflow.Completion cancelled = storage.execute(write);
+            assertEquals(8, cancelled.cause); assertEquals(2, cancelled.certainty);
+            assertEquals(0, cancelled.durability); assertTrue(Thread.interrupted());
+            NativeWorkflow.Completion visible = storage.execute(record(5, "unused"));
+            assertArrayEquals(write.value, visible.bytes); assertEquals(0, visible.durability);
+            flushes.set(0);
+            NativeWorkflow.Completion repeated = storage.execute(write);
+            assertEquals(8, repeated.cause); assertEquals(2, repeated.certainty); assertTrue(Thread.interrupted());
+            cancel[0] = false;
+            assertEquals(2, storage.execute(write).durability);
+        } finally { Thread.interrupted(); remove(directory); }
+    }
 }

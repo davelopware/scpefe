@@ -200,6 +200,10 @@ public final class DocumentTargetsInstrumentedTest {
             NativeWorkflow.Result observed = driver.read(1, key, 33 * 1024 * 1024)
                 .get(10, java.util.concurrent.TimeUnit.SECONDS);
             assertEquals(0, observed.status); assertArrayEquals(windows, observed.bytes);
+            NativeWorkflow.Result bounded = driver.read(1, key, 2)
+                .get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(3, bounded.status); assertEquals(11, bounded.cause);
+            assertEquals(0, bounded.certainty); assertNull(bounded.bytes);
             WorkflowStorage.Request facts = new WorkflowStorage.Request();
             facts.primitive = 1; facts.target = key.getBytes(StandardCharsets.UTF_8);
             NativeWorkflow.Completion capabilities = driver.execute(facts).get(10, java.util.concurrent.TimeUnit.SECONDS);

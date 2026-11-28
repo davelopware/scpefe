@@ -127,7 +127,7 @@ public final class AndroidDocumentTargets implements TargetPublication.Store {
             byte[] chunk = new byte[8192];
             for (int count; (count = input.read(chunk)) != -1;) {
                 if (count == 0) continue;
-                if (output.size() > byteLimit - count) throw new IOException("document too large");
+                if (output.size() > byteLimit - count) throw new StorageFailure(11);
                 output.write(chunk, 0, count);
             }
             return output.toByteArray();
