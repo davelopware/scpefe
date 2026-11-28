@@ -55,7 +55,8 @@ public final class WorkflowStorage {
     private void syncDirectory(File folder) throws IOException {
         java.io.FileDescriptor descriptor = null;
         try {
-            descriptor = Os.open(folder.getAbsolutePath(), OsConstants.O_RDONLY | OsConstants.O_DIRECTORY, 0);
+            descriptor = Os.open(folder.getAbsolutePath(), OsConstants.O_RDONLY, 0);
+            if (!OsConstants.S_ISDIR(Os.fstat(descriptor).st_mode)) throw new IOException("private namespace is not a directory");
             fault.run("namespace-flush"); Os.fsync(descriptor);
         } catch (android.system.ErrnoException error) { throw new IOException("private namespace flush failed", error); }
         finally { if (descriptor != null) try { Os.close(descriptor); } catch (android.system.ErrnoException ignored) {} }
