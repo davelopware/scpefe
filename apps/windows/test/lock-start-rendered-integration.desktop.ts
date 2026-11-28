@@ -884,7 +884,11 @@ async function runMountedLockScenario(t, origin, nativeOverride = null, options 
     assert.equal(host.service.active.pendingRecord.publication.candidateHash,
       restartCandidateHash);
     await user.click(ui.getByRole(pending, "button", { name: "Retry publication" }));
-    await ui.findByText(pending, /operation could not be completed safely/i);
+    await ui.waitFor(() => assert.equal(ui.queryByRole(pending, "alert")?.textContent,
+      "The document provider refused the write. The working copy and recovery journal "
+        + "remain available; check write access before retrying."));
+    assert.doesNotMatch(document.body.textContent,
+      /injected publication target unavailable|EACCES/);
     assert.equal(host.service.active.pendingRecord.publication.candidateHash,
       restartCandidateHash);
     assert.equal(host.service.active.opened.publicationState, "pending-publication");
