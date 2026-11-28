@@ -69,7 +69,7 @@ Java_org_scpefe_nativecore_NativeWorkflow_nativeNext(JNIEnv *env, jclass, jlong 
         jclass type = env->FindClass("org/scpefe/nativecore/NativeWorkflow$Effect");
         if (!type) return nullptr;
         jmethodID ctor = env->GetMethodID(type, "<init>", "(IJJ[BI)V"); if (!ctor) return nullptr;
-        auto copied = bytes(env, target.data, target.size()); if (!copied) return nullptr;
+        auto copied = bytes(env, target.data, target.size); if (!copied) return nullptr;
         return env->NewObject(type, ctor, static_cast<jint>(raw->primitive),
             static_cast<jlong>(raw->id.generation), static_cast<jlong>(raw->id.sequence), copied,
             raw->primitive == SCPEFE_EFFECT_READ_TARGET ? static_cast<jint>(raw->request.read_target.byte_limit) : 0);

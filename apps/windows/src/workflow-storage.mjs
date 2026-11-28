@@ -127,15 +127,20 @@ export class WorkflowStorage {
             if (!same(await bounded(stage.file, MAX), value)) return fail(7, 0, 1, artifacts);
             await this.flush(stage.file);
           }
-          await this.fault("before-guard"); signal?.throwIfAborted();
+          await this.fault("before-guard");
+          if (signal?.aborted) return fail(8, 0, 0, artifacts);
           if (effect.precondition === 1 && !same(await bounded(file, MAX), expected)) return fail(7, 1, 0, artifacts);
           changed = true;
           if (effect.precondition === 2) {
-            await fs.link(stage.file, file); // Actual exclusive create, never read-then-overwrite.
+            try { await fs.link(stage.file, file); } // Actual exclusive create, never read-then-overwrite.
+            catch (error) {
+              if (error.code === "EEXIST") return fail(7, 1, 0, artifacts);
+              throw error;
+            }
             await this.flush(file); await fs.unlink(stage.file);
             await this.syncDirectory(path.dirname(file));
           } else await this.replace(stage.file, file);
-          signal?.throwIfAborted();
+          if (signal?.aborted) return fail(8, 2, 0, artifacts);
           return ok({ durability: effect.requiredDurability, artifacts: [] });
         }
         case 4: {

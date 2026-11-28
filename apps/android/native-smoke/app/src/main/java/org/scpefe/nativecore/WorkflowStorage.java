@@ -68,7 +68,7 @@ public final class WorkflowStorage {
     }
     private static byte[] bounded(File file, int maximum) throws IOException {
         if (maximum <= 0 || maximum > MAX) throw new IllegalArgumentException("invalid read bound");
-        try (InputStream input = new FileInputStream(file)) {
+        try (InputStream input = Files.newInputStream(file.toPath())) {
             ByteArrayOutputStream output = new ByteArrayOutputStream(); byte[] chunk = new byte[8192];
             for (int count; (count = input.read(chunk)) != -1;) {
                 if (output.size() > maximum - count) throw new IOException("private read bound exceeded");
@@ -176,6 +176,7 @@ public final class WorkflowStorage {
         } catch (SecurityException error) { return failure(3, changed ? 2 : 0); }
         catch (IllegalArgumentException error) { return failure(11, changed ? 2 : 0); }
         catch (FileNotFoundException | NoSuchFileException error) { return failure(2, changed ? 2 : 0); }
+        catch (AccessDeniedException error) { return failure(3, changed ? 2 : 0); }
         catch (AtomicMoveNotSupportedException error) { return failure(6, changed ? 2 : 0); }
         catch (IOException error) { return failure(9, changed ? 2 : 0); }
         finally { synchronized (this) { busy = false; } }
@@ -193,8 +194,9 @@ public final class WorkflowStorage {
             + digest(checked(request.key, 256, true)) + ".rec");
     }
     private byte[][] readRecord(Request request) throws IOException {
-        File file = recordFile(request); if (!file.exists()) return null;
-        byte[][] record = decode(bounded(file, MAX));
+        File file = recordFile(request); byte[][] record;
+        try { record = decode(bounded(file, MAX)); }
+        catch (NoSuchFileException missing) { return null; }
         if (!Arrays.equals(record[0], request.namespace) || !Arrays.equals(record[1], request.key)) throw new IOException("private record binding invalid");
         return record;
     }

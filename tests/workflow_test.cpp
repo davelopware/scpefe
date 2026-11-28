@@ -52,6 +52,8 @@ int main() {
     assert(scpefe_workflow_complete(w, &malformed) == SCPEFE_STATUS_UNSUPPORTED_ABI);
     malformed = completion(*owned); malformed.primitive = SCPEFE_EFFECT_READ_TARGET;
     assert(scpefe_workflow_complete(w, &malformed) == SCPEFE_STATUS_INVALID_ARGUMENT);
+    malformed = completion(*owned); ++malformed.id.sequence;
+    assert(scpefe_workflow_complete(w, &malformed) == SCPEFE_STATUS_STALE_OPERATION);
     describe(w);
     auto *read = next(w); auto c = completion(*read);
     std::array<uint8_t, 4> bytes{1, 0, 3, 4};
@@ -99,5 +101,15 @@ int main() {
     assert((statuses[0] == SCPEFE_STATUS_OK) != (statuses[1] == SCPEFE_STATUS_OK));
     assert(statuses[0] == SCPEFE_STATUS_INVALID_STATE || statuses[1] == SCPEFE_STATUS_INVALID_STATE
         || statuses[0] == SCPEFE_STATUS_STALE_OPERATION || statuses[1] == SCPEFE_STATUS_STALE_OPERATION);
+    assert(scpefe_workflow_invalidate(w, &generation) == SCPEFE_STATUS_OK);
+    assert(scpefe_workflow_begin_read(w, generation, {target.data(), 3}, large.size()) == SCPEFE_STATUS_OK);
+    describe(w); auto *inflight = next(w); auto old = completion(*inflight);
+    old.result.bytes = {large.data(), large.size()};
+    std::thread completing([&] { const auto status = scpefe_workflow_complete(w, &old);
+        assert(status == SCPEFE_STATUS_OK || status == SCPEFE_STATUS_STALE_OPERATION); });
+    assert(scpefe_workflow_invalidate(w, &generation) == SCPEFE_STATUS_OK);
+    completing.join();
+    assert(scpefe_workflow_copy_read(w, old.id.generation, nullptr, 0, &size, &failure) == SCPEFE_STATUS_STALE_OPERATION);
+    scpefe_workflow_effect_destroy(inflight);
     scpefe_workflow_effect_destroy(race); scpefe_workflow_destroy(w);
 }

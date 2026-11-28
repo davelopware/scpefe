@@ -65,11 +65,11 @@ jobs:
             -DVCPKG_TARGET_TRIPLET=x64-windows -DBUILD_TESTING=ON
           if ($LASTEXITCODE -ne 0) { throw 'Workflow CMake configure failed' }
           cmake --build build/workflow-contract --config Release --parallel 2 `
-            --target scpefe_workflow_test scpefe_windows_durable_file_test scpefe_export_surface_test scpefe_context_test
+            --target scpefe_workflow_test scpefe_workflow_source_compatibility_test scpefe_windows_durable_file_test scpefe_export_surface_test scpefe_context_test
           if ($LASTEXITCODE -ne 0) { throw 'Workflow native build failed' }
           $env:PATH = "$vcpkg/installed/x64-windows/bin;build/workflow-contract/Release;$env:PATH"
           ctest --test-dir build/workflow-contract -C Release --output-on-failure `
-            -R 'workflow-contract|windows-durable-private-exchange|export-surface|context-isolation'
+            -R 'workflow-contract|workflow-source-compatibility|windows-durable-private-exchange|export-surface|context-isolation'
           if ($LASTEXITCODE -ne 0) { throw 'Workflow native proof failed' }
       - uses: actions/upload-artifact@v4
         with:

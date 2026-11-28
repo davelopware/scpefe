@@ -6,6 +6,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { Worker } from "node:worker_threads";
 import { once } from "node:events";
+// @ts-expect-error Privileged JavaScript storage host has no declaration file.
 import { WorkflowStorage } from "../src/workflow-storage.mjs";
 
 const addonPath = process.env.SCPEFE_NATIVE_ADDON_PATH;
@@ -65,7 +66,8 @@ test("path primitives retain exact staging, expose weak guards, refuse create co
   const recovered = await restarted.execute({ primitive: 1, target, operationToken: write.operationToken });
   assert.equal(recovered.artifacts.length, 1);
   assert.deepEqual((await restarted.execute({ primitive: 2, target: recovered.artifacts[0], byteLimit: 100 })).bytes, write.value);
-  assert.equal((await storage.execute({ ...write, precondition: 2 })).cause, 7);
+  const collision = await storage.execute({ ...write, precondition: 2 });
+  assert.equal(collision.cause, 7); assert.equal(collision.certainty, 1);
   assert.deepEqual(await fs.readFile(file), write.expected);
   assert.equal((await storage.execute(write)).cause, 0);
   assert.deepEqual(await fs.readFile(file), write.value);
