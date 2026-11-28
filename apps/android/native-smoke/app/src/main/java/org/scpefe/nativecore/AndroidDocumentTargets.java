@@ -132,7 +132,7 @@ public final class AndroidDocumentTargets implements TargetPublication.Store {
             }
             return output.toByteArray();
         } catch (SecurityException error) {
-            throw new IOException("document permission unavailable", error);
+            throw new StorageFailure(3);
         }
     }
 
@@ -154,7 +154,7 @@ public final class AndroidDocumentTargets implements TargetPublication.Store {
             if (cursor == null || !cursor.moveToFirst()) return false;
             return (cursor.getInt(0) & DocumentsContract.Document.FLAG_SUPPORTS_WRITE) != 0;
         } catch (SecurityException error) {
-            throw new IOException("document permission unavailable", error);
+            throw new StorageFailure(3);
         }
     }
 
@@ -171,7 +171,7 @@ public final class AndroidDocumentTargets implements TargetPublication.Store {
                 output.flush();
             }
         } catch (SecurityException error) {
-            throw new IOException("document permission unavailable", error);
+            throw new StorageFailure(3);
         }
     }
 

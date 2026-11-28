@@ -3,6 +3,7 @@ package org.scpefe.nativecore;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.os.CancellationSignal;
+import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsProvider;
@@ -18,6 +19,18 @@ public final class TestDocumentsProvider extends DocumentsProvider {
     public static final String AUTHORITY = "org.scpefe.nativecore.smoke.test.documents";
     public static final String ROOT_ID = "root";
     public static final String DOCUMENT_ID = "fixture";
+    private volatile String deniedOperation = "none";
+
+    /** Controls deterministic provider denial without changing or revoking picker grants. */
+    @Override public Bundle call(String method, String arg, Bundle extras) {
+        if ("set-denial".equals(method)) {
+            if (!"none".equals(arg) && !"read".equals(arg) && !"query".equals(arg) && !"write".equals(arg))
+                throw new IllegalArgumentException("unknown denial operation");
+            deniedOperation = arg;
+            Bundle result = new Bundle(); result.putString("denial", arg); return result;
+        }
+        return super.call(method, arg, extras);
+    }
 
     @Override public boolean onCreate() {
         try (InputStream input = getContext().getAssets().open("windows/windows-container.bin");
@@ -53,6 +66,7 @@ public final class TestDocumentsProvider extends DocumentsProvider {
 
     @Override public Cursor queryDocument(String documentId, String[] projection)
             throws FileNotFoundException {
+        if ("query".equals(deniedOperation)) throw new SecurityException("raw provider query details");
         if (!DOCUMENT_ID.equals(documentId) && !ROOT_ID.equals(documentId))
             throw new FileNotFoundException(documentId);
         String[] columns = projection == null ? new String[] {
@@ -98,6 +112,9 @@ public final class TestDocumentsProvider extends DocumentsProvider {
 
     @Override public ParcelFileDescriptor openDocument(String documentId, String mode,
             CancellationSignal signal) throws FileNotFoundException {
+        if ((mode.contains("w") && "write".equals(deniedOperation))
+                || (!mode.contains("w") && "read".equals(deniedOperation)))
+            throw new SecurityException("raw provider open details");
         if (!DOCUMENT_ID.equals(documentId)) throw new FileNotFoundException(documentId);
         return ParcelFileDescriptor.open(file(), ParcelFileDescriptor.parseMode(mode));
     }

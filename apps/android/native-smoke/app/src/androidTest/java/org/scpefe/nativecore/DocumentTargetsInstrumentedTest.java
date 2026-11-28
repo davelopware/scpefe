@@ -204,6 +204,33 @@ public final class DocumentTargetsInstrumentedTest {
                 .get(10, java.util.concurrent.TimeUnit.SECONDS);
             assertEquals(3, bounded.status); assertEquals(11, bounded.cause);
             assertEquals(0, bounded.certainty); assertNull(bounded.bytes);
+            // Native-issued Describe/Read failures retain PERMISSION across worker/JNI.
+            Context testContext = InstrumentationRegistry.getInstrumentation().getContext();
+            try {
+                for (String denied : new String[] {"query", "read"}) {
+                    assertEquals(denied, testContext.getContentResolver()
+                        .call(uri, "set-denial", denied, null).getString("denial"));
+                    NativeWorkflow.Result inaccessible = driver.read(1, key, 33 * 1024 * 1024)
+                        .get(10, java.util.concurrent.TimeUnit.SECONDS);
+                    assertEquals(3, inaccessible.status); assertEquals(3, inaccessible.cause);
+                    assertEquals(0, inaccessible.certainty); assertNull(inaccessible.bytes);
+                }
+                assertEquals("write", testContext.getContentResolver()
+                    .call(uri, "set-denial", "write", null).getString("denial"));
+                WorkflowStorage.Request deniedWrite = new WorkflowStorage.Request();
+                deniedWrite.primitive = 3; deniedWrite.target = key.getBytes(StandardCharsets.UTF_8);
+                deniedWrite.mutation = 1; deniedWrite.precondition = 1;
+                deniedWrite.expected = windows; deniedWrite.value = windows;
+                deniedWrite.operationToken = new byte[] {2};
+                NativeWorkflow.Completion refused = driver.execute(deniedWrite)
+                    .get(10, java.util.concurrent.TimeUnit.SECONDS);
+                assertEquals(3, refused.cause); assertEquals(2, refused.certainty);
+                assertNull(refused.bytes); assertEquals(0, refused.durability);
+            } finally {
+                assertEquals("none", testContext.getContentResolver()
+                    .call(uri, "set-denial", "none", null).getString("denial"));
+            }
+            assertArrayEquals(windows, targets.read(key));
             WorkflowStorage.Request facts = new WorkflowStorage.Request();
             facts.primitive = 1; facts.target = key.getBytes(StandardCharsets.UTF_8);
             NativeWorkflow.Completion capabilities = driver.execute(facts).get(10, java.util.concurrent.TimeUnit.SECONDS);
