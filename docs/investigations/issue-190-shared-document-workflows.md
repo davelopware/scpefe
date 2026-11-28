@@ -231,9 +231,12 @@ bytes plus an opaque version usable only for conditional exchange.
 visibility, complete flush of bytes and required namespace metadata, and no
 success until the requested durability is established. A failed exchange must
 say whether the old record definitely remains or the outcome is unknown.
-Readback resolves an unknown result; do not begin target writes until the exact
-encrypted candidate record is known durable. Exchange is idempotent through
-the operation/version token, including after restart. Namespace ownership is
+Readback establishes visible bytes only; matching bytes do not prove durability
+after a failed file or namespace flush. Before any target mutation, require a
+successful idempotent exchange or explicit flush confirmation establishing the
+exact encrypted candidate record's durability. Otherwise retain recovery state
+and block target mutation, even when readback matches. Exchange is idempotent
+through the operation/version token, including after restart. Namespace ownership is
 exclusive to one client driver; unsupported inter-process guarantees must be
 declared, not assumed from the UI's single-document rule.
 
@@ -270,7 +273,7 @@ changes, merge, compaction, and activity attempt/outcome candidates.
 | Durable point | Shared module action and restart rule |
 | --- | --- |
 | D0: no candidate record | Authenticate target and current access; validate command and user consent. Candidate bytes are produced exactly once. Failure cannot report saved or clear prior work. |
-| D1: candidate journal durable | Preserve base, exact candidate, operation purpose, actor, accepted/submitted content version, newer edits, and any activity state. If exchange is uncertain, reread private state before touching target. |
+| D1: candidate journal durable | Preserve base, exact candidate, operation purpose, actor, accepted/submitted content version, newer edits, and any activity state. If exchange is uncertain, readback establishes visibility only. Require successful idempotent exchange or explicit flush confirmation of the exact record's durability before any target mutation; otherwise retain recovery and block. |
 | D2: physical mutation attempted | Execute guarded write. On any uncertainty retain candidate and prior work. Never reencrypt a retry. A capability change or precondition failure requires a fresh shared decision. |
 | D3: exact fresh readback | Candidate bytes: publication observed. Base bytes with definitely-unchanged mutation: definite refusal. Other bytes: authenticate, then conflict/replacement/rollback as applicable. Missing/unavailable/truncated/unreadable: preserve ambiguous recovery. Adapter status alone never decides. |
 | D4: native candidate adopted | Acknowledge or resolve the retained native candidate exactly once; after restart rehydrate from authenticated exact bytes without expecting an old in-memory operation ID. Advance witness only from authenticated permitted observations. |
@@ -395,7 +398,7 @@ adapter. Hardware/provider integration evidence names its limits.
 | Axis | Required cases and assertions |
 | --- | --- |
 | Every durable point D0–D6 | Success, refusal, error before/after effect, uncertain result, process kill immediately before/after acknowledgement, fresh-process restart. Exact candidate/base/prior work retained; no false save, duplicate revision, wrong cleanup or resurrected adoption. |
-| Private storage | Short/partial write, full disk, quota/reserve refusal, missing directory, corrupt envelope, wrong key/AAD, unsupported version, rename/flush/remove failure and uncertain exchange. Previous recoverable record survives or unknown state blocks publication. |
+| Private storage | Short/partial write, full disk, quota/reserve refusal, missing directory, corrupt envelope, wrong key/AAD, unsupported version, rename/flush/remove failure and uncertain exchange. Inject matching readback after failed file or namespace flush: target mutation remains blocked until successful idempotent exchange or explicit flush confirmation proves durability. Previous recoverable record survives or unknown state blocks publication. |
 | Target adapters | Local path and provider target; permission revoked/downgraded; missing/offline/stale reads; partial/truncated write; flush/replace/readback failure; capability epoch changes; claimed success with wrong bytes; write failure with candidate bytes present; races before/after precondition and readback. Matching bytes determine observed success only. |
 | Identity/access | Same document descendant, rollback, divergence, unrelated document, removed slot, reduced rights, changed password wrapper, corrupt witness and first-observation client. Authenticating a journal does not bypass current target rights. |
 | Scope/edits | Required first-save → edit → second-save → close → reopen → edit sequence on both clients. Newer edit while save/regular-save/checkpoint completes; old warning/notice after adoption; revision 1 in new scope; exact latest text recoverable after restart. |
