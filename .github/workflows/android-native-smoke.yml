@@ -9,6 +9,7 @@ on:
       - codex/issue-182-capacitor-webview
       - codex/issue-183-android-edit
       - codex/issue-184-android-save
+      - codex/issue-192-interface
   pull_request:
     paths:
       - 'CMakeLists.txt'
@@ -54,6 +55,22 @@ jobs:
             build/android-windows-fixture/artifact/windows-container.bin `
             build/android-windows-fixture/artifact/windows-document-id.txt
           if ($LASTEXITCODE -ne 0) { throw 'Windows fixture generation failed' }
+      - name: Prove native workflow and local NTFS private exchange
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vcpkg = if ($env:VCPKG_ROOT) { $env:VCPKG_ROOT } else { $env:VCPKG_INSTALLATION_ROOT }
+          cmake -S . -B build/workflow-contract -A x64 `
+            "-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows -DBUILD_TESTING=ON
+          if ($LASTEXITCODE -ne 0) { throw 'Workflow CMake configure failed' }
+          cmake --build build/workflow-contract --config Release --parallel 2 `
+            --target scpefe_workflow_test scpefe_windows_durable_file_test scpefe_export_surface_test scpefe_context_test
+          if ($LASTEXITCODE -ne 0) { throw 'Workflow native build failed' }
+          $env:PATH = "$vcpkg/installed/x64-windows/bin;build/workflow-contract/Release;$env:PATH"
+          ctest --test-dir build/workflow-contract -C Release --output-on-failure `
+            -R 'workflow-contract|windows-durable-private-exchange|export-surface|context-isolation'
+          if ($LASTEXITCODE -ne 0) { throw 'Workflow native proof failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: android-windows-fixture

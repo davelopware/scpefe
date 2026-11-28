@@ -114,6 +114,12 @@ public final class AndroidDocumentTargets implements TargetPublication.Store {
 
     /** Reads a complete encrypted container; provider disappearance is an I/O failure. */
     @Override public byte[] read(String target) throws IOException {
+        return readBounded(target, MAX_BYTES);
+    }
+
+    /** Enforces the native-issued bound while observing the provider stream. */
+    public byte[] readBounded(String target, int byteLimit) throws IOException {
+        if (byteLimit <= 0 || byteLimit > MAX_BYTES) throw new IllegalArgumentException("invalid read limit");
         Uri uri = uri(target);
         try (InputStream input = resolver.openInputStream(uri)) {
             if (input == null) throw new FileNotFoundException("document unavailable");
@@ -121,13 +127,18 @@ public final class AndroidDocumentTargets implements TargetPublication.Store {
             byte[] chunk = new byte[8192];
             for (int count; (count = input.read(chunk)) != -1;) {
                 if (count == 0) continue;
-                if (output.size() > MAX_BYTES - count) throw new IOException("document too large");
+                if (output.size() > byteLimit - count) throw new IOException("document too large");
                 output.write(chunk, 0, count);
             }
             return output.toByteArray();
         } catch (SecurityException error) {
             throw new IOException("document permission unavailable", error);
         }
+    }
+
+    /** Proves equal provider identities; distinct URIs may still alias, so stay unknown. */
+    int workflowAlias(String left, String right) throws IOException {
+        return uri(left).equals(uri(right)) ? 1 : 0;
     }
 
     /** Checks granted write access and provider write support, without using metadata as freshness. */

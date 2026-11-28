@@ -40,6 +40,8 @@ else()
         ${SCPEFE_PORTABLE_FORMAT_SOURCES}
         src/abi/password_policy_abi.cpp
         src/abi/context_abi.cpp
+        src/abi/workflow_abi.cpp
+        src/workflow/document_workflow.cpp
         src/abi/container_diagnostic_abi.cpp
         src/container/container.cpp
         src/container/container_state.cpp
@@ -97,7 +99,8 @@ if(ANDROID)
         message(FATAL_ERROR "Set SODIUM_INCLUDE_DIR to the Android libsodium headers")
     endif()
     target_sources(scpefe PRIVATE
-        apps/android/native-smoke/native/native_core_jni.cpp)
+        apps/android/native-smoke/native/native_core_jni.cpp
+        apps/android/native-smoke/native/workflow_jni.cpp)
     target_include_directories(scpefe PRIVATE ${SODIUM_INCLUDE_DIR})
 endif()
 set_target_properties(scpefe PROPERTIES
@@ -113,7 +116,9 @@ if(SCPEFE_BUILD_NODE_ADDON)
     if(NOT NODE_API_INCLUDE_DIR)
         message(FATAL_ERROR "NODE_API_INCLUDE_DIR is required for the Node-API bridge")
     endif()
-    add_library(scpefe_electron_native MODULE apps/windows/native/addon.cpp)
+    add_library(scpefe_electron_native MODULE apps/windows/native/addon.cpp
+        apps/windows/native/workflow_addon.cpp
+        apps/windows/native/durable_file.cpp)
     target_compile_features(scpefe_electron_native PRIVATE cxx_std_20)
     target_include_directories(scpefe_electron_native PRIVATE ${NODE_API_INCLUDE_DIR})
     # The bridge scrubs temporary secrets and computes journal authentication
@@ -148,7 +153,7 @@ if(SCPEFE_BUILD_NODE_ADDON)
         foreach(lifecycle_test IN ITEMS native-container-lifecycle
                 native-document-service-lifecycle native-lease-workflows
                 native-divergence-abi native-compaction-flow native-activity-flow
-                native-v3-inspection native-merge-candidate)
+                native-v3-inspection native-merge-candidate native-workflow)
             # Node's Windows ESM test runner treats a raw C: test path as a URL
             # scheme. Resolve the relative entry point from the source root.
             add_test(
@@ -276,6 +281,17 @@ if(BUILD_TESTING AND NOT ANDROID)
             COMMAND scpefe_revision_graph_conformance "${SCPEFE_CONFORMANCE_ROOT}")
     else()
         add_executable(scpefe_context_test tests/context_test.c)
+        add_executable(scpefe_workflow_test tests/workflow_test.cpp)
+        target_compile_features(scpefe_workflow_test PRIVATE cxx_std_20)
+        target_link_libraries(scpefe_workflow_test PRIVATE SCPEFE::scpefe)
+        add_test(NAME scpefe.workflow-contract COMMAND scpefe_workflow_test)
+        if(WIN32)
+            add_executable(scpefe_windows_durable_file_test tests/windows_durable_file_test.cpp
+                apps/windows/native/durable_file.cpp)
+            target_compile_features(scpefe_windows_durable_file_test PRIVATE cxx_std_20)
+            target_include_directories(scpefe_windows_durable_file_test PRIVATE apps/windows/native)
+            add_test(NAME scpefe.windows-durable-private-exchange COMMAND scpefe_windows_durable_file_test)
+        endif()
         find_package(Python3 REQUIRED COMPONENTS Interpreter)
         add_test(NAME scpefe.windows-diagnostic-preview-policy
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_diagnostic_preview_test.py)

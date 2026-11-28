@@ -194,6 +194,24 @@ public final class DocumentTargetsInstrumentedTest {
         assertTrue("read and write grant must survive picker registration", retained);
         assertArrayEquals(windows, targets.read(key));
         assertTrue(targets.canReplace(key));
+        // Exercise native-issued effects through the real serial JNI/provider composition.
+        WorkflowStorage primitives = new WorkflowStorage(targetContext, targets);
+        try (WorkflowDriver driver = new WorkflowDriver(primitives)) {
+            NativeWorkflow.Result observed = driver.read(1, key, 33 * 1024 * 1024)
+                .get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(0, observed.status); assertArrayEquals(windows, observed.bytes);
+            WorkflowStorage.Request facts = new WorkflowStorage.Request();
+            facts.primitive = 1; facts.target = key.getBytes(StandardCharsets.UTF_8);
+            NativeWorkflow.Completion capabilities = driver.execute(facts).get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(0, capabilities.capabilities[7]); // Provider durability unknown.
+            assertEquals(0, capabilities.capabilities[8]); // No certified create-only reservation.
+            facts.primitive = 3; facts.mutation = 1; facts.precondition = 2;
+            facts.expected = windows; facts.value = new byte[] {1}; facts.operationToken = new byte[] {1};
+            assertEquals(6, driver.execute(facts).get(10, java.util.concurrent.TimeUnit.SECONDS).cause);
+            facts.precondition = 1; facts.requiredDurability = 2;
+            assertEquals(6, driver.execute(facts).get(10, java.util.concurrent.TimeUnit.SECONDS).cause);
+            assertArrayEquals(windows, targets.read(key)); // Required guarantees refused before write.
+        }
         assertEquals(AndroidDocumentTargets.CleanupOutcome.UNSUPPORTED,
             targets.removeCreated(key, windows));
         assertArrayEquals(windows, targets.read(key));

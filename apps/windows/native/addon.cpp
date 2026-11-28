@@ -1,4 +1,5 @@
 #include "scpefe/scpefe.h"
+#include "workflow_addon.hpp"
 
 #include <node_api.h>
 
@@ -1677,6 +1678,7 @@ napi_value initialize(napi_env env, napi_value exports)
             napi_default, nullptr},
     };
     check(env, napi_define_properties(env, exports, std::size(methods), methods));
+    register_workflow(env, exports);
     return exports;
 }
 

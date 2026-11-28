@@ -44,6 +44,14 @@ int main(int argc, char **argv)
 {
     static const char *required[] = {
         "scpefe_abi_version",
+        "scpefe_workflow_create",
+        "scpefe_workflow_destroy",
+        "scpefe_workflow_begin_read",
+        "scpefe_workflow_next",
+        "scpefe_workflow_effect_destroy",
+        "scpefe_workflow_complete",
+        "scpefe_workflow_invalidate",
+        "scpefe_workflow_copy_read",
         "scpefe_context_create",
         "scpefe_context_destroy",
         "scpefe_context_health",
