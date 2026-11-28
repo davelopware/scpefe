@@ -289,6 +289,9 @@ if(BUILD_TESTING AND NOT ANDROID)
         target_link_libraries(scpefe_workflow_source_compatibility_test PRIVATE SCPEFE::scpefe)
         add_test(NAME scpefe.workflow-source-compatibility COMMAND scpefe_workflow_source_compatibility_test)
         if(WIN32)
+            add_executable(scpefe_windows_bounded_runner tools/windows_bounded_runner.cpp)
+            target_compile_features(scpefe_windows_bounded_runner PRIVATE cxx_std_20)
+            target_link_libraries(scpefe_windows_bounded_runner PRIVATE psapi)
             add_executable(scpefe_windows_durable_file_test tests/windows_durable_file_test.cpp
                 apps/windows/native/durable_file.cpp)
             target_compile_features(scpefe_windows_durable_file_test PRIVATE cxx_std_20)
@@ -296,6 +299,12 @@ if(BUILD_TESTING AND NOT ANDROID)
             add_test(NAME scpefe.windows-durable-private-exchange COMMAND scpefe_windows_durable_file_test)
         endif()
         find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        if(WIN32)
+            add_test(NAME scpefe.windows-bounded-runner
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_bounded_runner_test.py
+                    $<TARGET_FILE:scpefe_windows_bounded_runner>)
+            set_tests_properties(scpefe.windows-bounded-runner PROPERTIES TIMEOUT 60)
+        endif()
         add_test(NAME scpefe.windows-diagnostic-preview-policy
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_diagnostic_preview_test.py)
         set_tests_properties(scpefe.windows-diagnostic-preview-policy PROPERTIES
